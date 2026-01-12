@@ -21,7 +21,8 @@ import {
   Phone,
   ArrowRight,
   Loader2,
-  Factory
+  Factory,
+  Copy
 } from 'lucide-react';
 
 // --- FIREBASE IMPORTS ---
@@ -153,12 +154,13 @@ const imprimirOrcamento = (orcamento) => {
           <div class="section">
             <div class="section-title">Personalização e Adicionais</div>
             <table>
-              <thead><tr><th>Item</th><th class="text-right">Qtd</th><th class="text-right">Valor Un.</th><th class="text-right">Total</th></tr></thead>
+              <thead><tr><th>Item</th><th class="text-right">Qtd</th><th class="text-right">Un</th><th class="text-right">Valor Un.</th><th class="text-right">Total</th></tr></thead>
               <tbody>
                 ${orcamento.adicionais.map(ad => `
                   <tr>
                     <td>${ad.nome}</td>
                     <td class="text-right">${ad.quantidade}</td>
+                    <td class="text-right">${ad.unidade || 'un'}</td>
                     <td class="text-right">${formatCurrency(ad.precoUnitario)}</td>
                     <td class="text-right">${formatCurrency(ad.precoUnitario * ad.quantidade)}</td>
                   </tr>
@@ -197,14 +199,53 @@ const imprimirOrcamento = (orcamento) => {
   printWindow.document.close();
 };
 
-// --- COMPONENT: APP ---
+// --- EXTERNAL COMPONENT: EDIT COMPRA MODAL ---
+const EditCompraModal = ({ editingCompra, setEditingCompra, onUpdate }) => {
+  if (!editingCompra) return null;
+  const [localForm, setLocalForm] = useState({...editingCompra});
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl animate-in fade-in zoom-in-95">
+        <div className="flex justify-between items-center mb-6">
+          <h3 className="text-lg font-bold text-gray-800">Editar Compra</h3>
+          <button onClick={() => setEditingCompra(null)} className="text-gray-400 hover:text-gray-600"><X /></button>
+        </div>
+        <div className="space-y-4">
+           <div><label className="text-xs font-bold text-gray-500 uppercase">Material</label><input className="w-full border p-3 rounded-xl bg-gray-50" value={localForm.name} onChange={e => setLocalForm({...localForm, name: e.target.value})} /></div>
+           <div className="flex gap-4">
+             <div className="flex-1"><label className="text-xs font-bold text-gray-500 uppercase">Preço</label><input type="number" className="w-full border p-3 rounded-xl" value={localForm.price} onChange={e => setLocalForm({...localForm, price: Number(e.target.value)})} /></div>
+             <div className="flex-1"><label className="text-xs font-bold text-gray-500 uppercase">Qtd</label><input type="number" className="w-full border p-3 rounded-xl" value={localForm.quantity} onChange={e => setLocalForm({...localForm, quantity: Number(e.target.value)})} /></div>
+             <div className="w-24">
+               <label className="text-xs font-bold text-gray-500 uppercase">Un</label>
+               <select className="w-full border p-3 rounded-xl bg-white" value={localForm.unit} onChange={e => setLocalForm({...localForm, unit: e.target.value})}>
+                  <option value="kg">Kg</option>
+                  <option value="g">g</option>
+                  <option value="l">L</option>
+                  <option value="ml">ml</option>
+                  <option value="un">Un</option>
+                  <option value="m">m</option>
+                  <option value="cm">cm</option>
+               </select>
+             </div>
+           </div>
+           <button onClick={() => onUpdate(localForm)} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold p-3 rounded-xl mt-2">Salvar Alterações</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- MAIN APP COMPONENT ---
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('orcamentos');
   
   // MODAL STATES
   const [editingCompra, setEditingCompra] = useState(null);
-  const [editingProduto, setEditingProduto] = useState(null);
+  
+  // STATE PARA EDIÇÃO DE PRODUTO NA PRODUÇÃO
+  const [editingProdForProduction, setEditingProdForProduction] = useState(null);
 
   // DATA STATE (FROM FIREBASE)
   const [compras, loadingCompras] = useFirestoreCollection('compras');
@@ -238,7 +279,7 @@ export default function App() {
   };
 
   const calcularCustoReceitaAtual = (ingredientes) => {
-    return ingredients ? ingredientes.reduce((acc, item) => acc + calcularCustoItem(item.compraNome, item.quantityUsed, item.unitUsed), 0) : 0;
+    return ingredientes ? ingredientes.reduce((acc, item) => acc + calcularCustoItem(item.compraNome, item.quantityUsed, item.unitUsed), 0) : 0;
   };
 
   // --- ACTIONS (FIREBASE CRUD) ---
@@ -266,7 +307,6 @@ export default function App() {
     const collName = updated.origem === 'loja' ? 'catalogo_loja' : 'catalogo_pers';
     const docRef = doc(db, collName, updated.id);
     await updateDoc(docRef, { ...updated });
-    setEditingProduto(null);
   };
 
   const handleDeleteProduto = async (id, origem) => {
@@ -389,6 +429,24 @@ export default function App() {
     const [saveLoja, setSaveLoja] = useState(true);
     const [savePersonalizado, setSavePersonalizado] = useState(false);
 
+    // Carrega dados se estiver editando
+    useEffect(() => {
+      if (editingProdForProduction) {
+        setProdName(editingProdForProduction.name);
+        setIngredientes(editingProdForProduction.ingredientes || []);
+        setMargemLucro(editingProdForProduction.margemLucro);
+        setSaveLoja(editingProdForProduction.origem === 'loja');
+        setSavePersonalizado(editingProdForProduction.origem === 'personalizado');
+      } else {
+        // Limpa formulario se não estiver editando
+        setProdName('');
+        setIngredientes([]);
+        setMargemLucro(100);
+        setSaveLoja(true);
+        setSavePersonalizado(false);
+      }
+    }, [editingProdForProduction]);
+
     const custoTotal = ingredientes.length > 0 ? ingredientes.reduce((acc, item) => acc + calcularCustoItem(item.compraNome, item.quantityUsed, item.unitUsed), 0) : 0;
     const precoVenda = custoTotal * (1 + (margemLucro / 100));
 
@@ -400,7 +458,11 @@ export default function App() {
       }
     };
 
-    const onSalvarProduto = () => {
+    const cancelEditing = () => {
+      setEditingProdForProduction(null);
+    };
+
+    const onSalvarProduto = async () => {
       if (!prodName || ingredientes.length === 0) return;
       if (!saveLoja && !savePersonalizado) {
         alert("Selecione um destino!");
@@ -416,9 +478,38 @@ export default function App() {
         dataCriacao: new Date().toISOString()
       };
 
-      if (saveLoja) handleSaveProduto({ ...baseProd, origem: 'loja' }, 'loja');
-      if (savePersonalizado) handleSaveProduto({ ...baseProd, origem: 'personalizado' }, 'personalizado');
+      if (editingProdForProduction && editingProdForProduction.id) {
+        // MODO EDIÇÃO: Atualiza ou Move
+        const originalOrigin = editingProdForProduction.origem;
+        const id = editingProdForProduction.id;
 
+        // Se a origem original for mantida, atualiza
+        if (originalOrigin === 'loja' && saveLoja) {
+          await handleUpdateProduto({ ...baseProd, id, origem: 'loja' });
+        } else if (originalOrigin === 'loja' && !saveLoja) {
+          await handleDeleteProduto(id, 'loja');
+        }
+
+        if (originalOrigin === 'personalizado' && savePersonalizado) {
+          await handleUpdateProduto({ ...baseProd, id, origem: 'personalizado' });
+        } else if (originalOrigin === 'personalizado' && !savePersonalizado) {
+          await handleDeleteProduto(id, 'personalizado');
+        }
+
+        // Se uma nova origem foi selecionada (onde não existia), cria novo
+        if (originalOrigin !== 'loja' && saveLoja) {
+          await handleSaveProduto({ ...baseProd, origem: 'loja' }, 'loja');
+        }
+        if (originalOrigin !== 'personalizado' && savePersonalizado) {
+          await handleSaveProduto({ ...baseProd, origem: 'personalizado' }, 'personalizado');
+        }
+      } else {
+        // MODO CRIAÇÃO (Novo ou Duplicado)
+        if (saveLoja) await handleSaveProduto({ ...baseProd, origem: 'loja' }, 'loja');
+        if (savePersonalizado) await handleSaveProduto({ ...baseProd, origem: 'personalizado' }, 'personalizado');
+      }
+
+      setEditingProdForProduction(null);
       setProdName('');
       setIngredientes([]);
       setActiveTab('catalogo');
@@ -428,9 +519,11 @@ export default function App() {
       <div className="max-w-5xl mx-auto grid lg:grid-cols-12 gap-6 animate-in fade-in">
         <div className="lg:col-span-7 space-y-6">
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-             <div className="mb-6">
-                <label className="text-xs font-bold text-gray-400 uppercase ml-1 mb-1 block">Nome do Produto</label>
-                <input className="w-full text-xl font-medium border-b-2 border-gray-100 focus:border-rose-500 outline-none py-2" placeholder="Ex: Vela Lavanda" value={prodName} onChange={e => setProdName(e.target.value)} />
+             <div className="mb-6 flex justify-between items-center">
+                <div className="w-full">
+                  <label className="text-xs font-bold text-gray-400 uppercase ml-1 mb-1 block">Nome do Produto</label>
+                  <input className="w-full text-xl font-medium border-b-2 border-gray-100 focus:border-rose-500 outline-none py-2" placeholder="Ex: Vela Lavanda" value={prodName} onChange={e => setProdName(e.target.value)} />
+                </div>
              </div>
 
              <div className="p-4 bg-rose-50 rounded-xl border border-rose-100 mb-6">
@@ -483,14 +576,27 @@ export default function App() {
         <div className="lg:col-span-5 space-y-6">
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 h-full flex flex-col justify-between">
             <div>
-              <h3 className="font-bold text-gray-800 mb-6 flex items-center gap-2"><DollarSign className="text-green-600 w-5 h-5" /> Precificação</h3>
+              <div className="flex justify-between items-center mb-6">
+                <h3 className="font-bold text-gray-800 flex items-center gap-2"><DollarSign className="text-green-600 w-5 h-5" /> Precificação</h3>
+                {editingProdForProduction && (
+                  <span className="bg-blue-100 text-blue-700 text-xs font-bold px-2 py-1 rounded">
+                    {editingProdForProduction.id ? 'Editando' : 'Duplicando'}
+                  </span>
+                )}
+              </div>
               <div className="mb-6">
                 <div className="flex justify-between items-center mb-2"><label className="text-xs font-bold text-gray-400 uppercase">Margem de Lucro</label><span className="text-rose-600 font-bold bg-rose-50 px-2 py-1 rounded text-sm">{margemLucro}%</span></div>
-                <input type="range" min="0" max="500" step="5" value={margemLucro} onChange={e => setMargemLucro(Number(e.target.value))} className="w-full accent-rose-600 h-2 bg-gray-100 rounded-lg appearance-none cursor-pointer" />
+                <input 
+                  type="range" min="0" max="500" step="5" 
+                  value={margemLucro} 
+                  onChange={e => setMargemLucro(Number(e.target.value))} 
+                  className="w-full accent-rose-600 h-2 bg-gray-100 rounded-lg appearance-none cursor-pointer" 
+                />
               </div>
               <div className="bg-gray-800 text-white rounded-xl p-5 space-y-3 shadow-lg mb-6">
                  <div className="flex justify-between items-center text-sm text-gray-400"><span>Custo Base</span><span>{formatCurrency(custoTotal)}</span></div>
                  <div className="flex justify-between items-center border-t border-gray-700 pt-3"><span className="text-green-400 font-bold uppercase text-xs tracking-wider">Preço Venda</span><span className="text-3xl font-bold text-green-400">{formatCurrency(precoVenda)}</span></div>
+                 {custoTotal === 0 && <p className="text-xs text-yellow-500 mt-2 text-center">Adicione ingredientes para calcular o preço.</p>}
               </div>
             </div>
             <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
@@ -499,7 +605,16 @@ export default function App() {
                 <label className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition ${saveLoja ? 'bg-white border-rose-300 shadow-sm' : 'border-transparent hover:bg-gray-100'}`}><input type="checkbox" className="hidden" checked={saveLoja} onChange={e => setSaveLoja(e.target.checked)} /><div className={`w-5 h-5 rounded border flex items-center justify-center ${saveLoja ? 'bg-rose-500 border-rose-500' : 'border-gray-300'}`}>{saveLoja && <Check size={14} className="text-white" />}</div><span className="text-sm font-medium text-gray-700">Catálogo Loja</span></label>
                 <label className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition ${savePersonalizado ? 'bg-white border-purple-300 shadow-sm' : 'border-transparent hover:bg-gray-100'}`}><input type="checkbox" className="hidden" checked={savePersonalizado} onChange={e => setSavePersonalizado(e.target.checked)} /><div className={`w-5 h-5 rounded border flex items-center justify-center ${savePersonalizado ? 'bg-purple-500 border-purple-500' : 'border-gray-300'}`}>{savePersonalizado && <Check size={14} className="text-white" />}</div><span className="text-sm font-medium text-gray-700">Catálogo Personalizado</span></label>
               </div>
-              <button onClick={onSalvarProduto} disabled={!prodName || ingredientes.length === 0} className="w-full mt-4 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-bold py-3.5 rounded-xl transition shadow-md flex justify-center items-center gap-2"><Save size={18} /> Salvar Produto</button>
+              <div className="flex gap-2 mt-4">
+                {editingProdForProduction && (
+                  <button onClick={cancelEditing} className="w-1/3 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-3.5 rounded-xl transition">
+                    Cancelar
+                  </button>
+                )}
+                <button onClick={onSalvarProduto} disabled={!prodName || ingredientes.length === 0} className={`flex-1 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-bold py-3.5 rounded-xl transition flex justify-center items-center gap-2`}>
+                  <Save size={18} /> {editingProdForProduction && editingProdForProduction.id ? 'Salvar Alterações' : 'Salvar Produto'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -526,13 +641,17 @@ export default function App() {
              const diferenca = custoAtualReal - prod.custoTotalSnapshot;
              const temMudancaSignificativa = Math.abs(diferenca) > 0.05;
              
+             // Preço recalculado se houver mudança de custo (mantendo margem)
+             const novoPrecoSugerido = custoAtualReal * (1 + (prod.margemLucro / 100));
+
              return (
                <div key={prod.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-md transition flex flex-col justify-between">
                   <div className="p-5">
                     <div className="flex justify-between items-start mb-2">
                        <h3 className="font-bold text-lg text-gray-800 leading-tight">{prod.name}</h3>
                        <div className="flex gap-1">
-                         <button onClick={() => setEditingProduto(prod)} className="p-1 hover:bg-gray-100 rounded text-blue-500"><Edit2 size={16} /></button>
+                         <button onClick={() => { setEditingProdForProduction({ ...prod, id: null, name: `${prod.name} (Cópia)` }); setActiveTab('producao'); }} className="p-1 hover:bg-gray-100 rounded text-amber-500" title="Duplicar"><Copy size={16} /></button>
+                         <button onClick={() => { setEditingProdForProduction(prod); setActiveTab('producao'); }} className="p-1 hover:bg-gray-100 rounded text-blue-500" title="Editar Completo"><Edit2 size={16} /></button>
                          <button onClick={() => handleDeleteProduto(prod.id, prod.origem)} className="p-1 hover:bg-gray-100 rounded text-red-500"><Trash2 size={16} /></button>
                        </div>
                     </div>
@@ -541,9 +660,20 @@ export default function App() {
                       <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4 animate-pulse">
                         <div className="flex items-start gap-2">
                            <AlertTriangle className="text-amber-500 w-4 h-4 mt-0.5 shrink-0" />
-                           <div>
+                           <div className="w-full">
                              <p className="text-xs font-bold text-amber-700">Custo Alterado!</p>
-                             <button onClick={() => handleAtualizarCustoProduto(prod, custoAtualReal)} className="mt-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-1.5 rounded flex items-center gap-1 transition"><RefreshCw size={12} /> Atualizar</button>
+                             <div className="flex justify-between items-center text-[10px] text-amber-800 mt-1 mb-2">
+                                <div>
+                                  <span className="block opacity-60">Atual:</span>
+                                  <strong>{formatCurrency(prod.precoVenda)}</strong>
+                                </div>
+                                <ArrowRight size={10} className="text-amber-400" />
+                                <div className="text-right">
+                                  <span className="block opacity-60">Novo:</span>
+                                  <strong>{formatCurrency(novoPrecoSugerido)}</strong>
+                                </div>
+                             </div>
+                             <button onClick={() => handleAtualizarCustoProduto(prod, custoAtualReal)} className="w-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-1.5 rounded flex justify-center items-center gap-1 transition"><RefreshCw size={12} /> Atualizar Preço</button>
                            </div>
                         </div>
                       </div>
@@ -575,23 +705,19 @@ export default function App() {
   const OrcamentosSection = () => {
     const [mode, setMode] = useState('list');
 
-    // Create State
     const [clienteNome, setClienteNome] = useState('');
     const [clienteContato, setClienteContato] = useState('');
     const [selProdId, setSelProdId] = useState('');
     const [qtdItens, setQtdItens] = useState(1);
-    
-    // Adicionais
     const [adicionais, setAdicionais] = useState([]);
     const [newAddNome, setNewAddNome] = useState('');
     const [newAddPreco, setNewAddPreco] = useState('');
     const [newAddQtd, setNewAddQtd] = useState('');
+    const [newAddUnit, setNewAddUnit] = useState('un');
     const [newAddLink, setNewAddLink] = useState('');
-
     const [margemOrcamento, setMargemOrcamento] = useState(50); 
 
     const produtoBase = [...catalogoLoja, ...catalogoPers].find(p => p.id === selProdId);
-    
     const custoBaseUnitario = produtoBase && produtoBase.ingredientes ? produtoBase.ingredientes.reduce((acc, item) => acc + calcularCustoItem(item.compraNome, item.quantityUsed, item.unitUsed), 0) : 0;
     
     const custoAdicionaisTotal = adicionais.reduce((acc, item) => acc + (item.precoUnitario * item.quantidade), 0);
@@ -608,6 +734,7 @@ export default function App() {
           nome: newAddNome,
           precoUnitario: Number(newAddPreco),
           quantidade: Number(newAddQtd),
+          unidade: newAddUnit,
           link: newAddLink
         }]);
         setNewAddNome(''); setNewAddPreco(''); setNewAddQtd(''); setNewAddLink('');
@@ -677,19 +804,31 @@ export default function App() {
 
                <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                   <h3 className="font-bold text-gray-800 mb-4 border-b pb-2">2. Personalização / Custos Extras</h3>
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end bg-purple-50 p-3 rounded-xl mb-4">
+                  <div className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end bg-purple-50 p-3 rounded-xl mb-4">
                      <div className="md:col-span-2"><label className="text-[10px] uppercase font-bold text-purple-400">Item</label><input className="w-full p-2 text-sm border border-purple-200 rounded" placeholder="Ex: Fita Cetim" value={newAddNome} onChange={e => setNewAddNome(e.target.value)} /></div>
                      <div><label className="text-[10px] uppercase font-bold text-purple-400">Preço Un.</label><input type="number" className="w-full p-2 text-sm border border-purple-200 rounded" placeholder="0.00" value={newAddPreco} onChange={e => setNewAddPreco(e.target.value)} /></div>
                      <div><label className="text-[10px] uppercase font-bold text-purple-400">Qtd</label><input type="number" className="w-full p-2 text-sm border border-purple-200 rounded" placeholder="1" value={newAddQtd} onChange={e => setNewAddQtd(e.target.value)} /></div>
+                     <div>
+                       <label className="text-[10px] uppercase font-bold text-purple-400">Un</label>
+                       <select className="w-full p-2 text-sm border border-purple-200 rounded" value={newAddUnit} onChange={e => setNewAddUnit(e.target.value)}>
+                         <option value="un">un</option>
+                         <option value="m">m</option>
+                         <option value="cm">cm</option>
+                         <option value="kg">kg</option>
+                         <option value="g">g</option>
+                         <option value="l">l</option>
+                         <option value="ml">ml</option>
+                       </select>
+                     </div>
                      <div><button onClick={handleAddAdicional} className="w-full bg-purple-600 text-white p-2 rounded hover:bg-purple-700"><Plus size={18} className="mx-auto" /></button></div>
-                     <div className="col-span-2 md:col-span-5"><input className="w-full p-2 text-xs border border-purple-200 rounded" placeholder="Link do fornecedor (Opcional)" value={newAddLink} onChange={e => setNewAddLink(e.target.value)} /></div>
+                     <div className="col-span-2 md:col-span-6"><input className="w-full p-2 text-xs border border-purple-200 rounded" placeholder="Link do fornecedor (Opcional)" value={newAddLink} onChange={e => setNewAddLink(e.target.value)} /></div>
                   </div>
 
                   <div className="space-y-2">
                     {adicionais.map(ad => (
                       <div key={ad.id} className="flex justify-between items-center p-2 border-b border-gray-100 last:border-0">
                          <div>
-                           <p className="font-bold text-sm text-gray-700">{ad.nome} <span className="text-gray-400 font-normal">x{ad.quantidade}</span></p>
+                           <p className="font-bold text-sm text-gray-700">{ad.nome} <span className="text-gray-400 font-normal">x{ad.quantidade}{ad.unidade || 'un'}</span></p>
                            {ad.link && <a href={ad.link} target="_blank" className="text-[10px] text-blue-500 hover:underline flex items-center gap-1"><LinkIcon size={10} /> Ver Link</a>}
                          </div>
                          <div className="flex items-center gap-3">
@@ -711,7 +850,12 @@ export default function App() {
                       <div className="flex justify-between mb-4"><span className="text-xs font-bold text-gray-400 uppercase">Custo Total Pedido</span><span className="font-mono text-gray-700">{formatCurrency(custoTotalUnitario * qtdItens)}</span></div>
                       
                       <label className="text-xs font-bold text-gray-400 uppercase mb-2 block">Margem do Orçamento: <span className="text-rose-600">{margemOrcamento}%</span></label>
-                      <input type="range" min="0" max="300" step="5" value={margemOrcamento} onChange={e => setMargemOrcamento(Number(e.target.value))} className="w-full accent-rose-600 h-2 bg-gray-100 rounded-lg appearance-none cursor-pointer" />
+                      <input 
+                        type="range" min="0" max="300" step="5" 
+                        value={margemOrcamento} 
+                        onChange={e => setMargemOrcamento(Number(e.target.value))} 
+                        className="w-full accent-rose-600 h-2 bg-gray-100 rounded-lg appearance-none cursor-pointer" 
+                      />
                    </div>
 
                    <div className="bg-gray-800 text-white p-5 rounded-xl mt-auto shadow-lg">
@@ -723,6 +867,7 @@ export default function App() {
                         <span className="text-green-400 font-bold uppercase text-sm">Total Pedido</span>
                         <span className="text-3xl font-bold text-green-400">{formatCurrency(precoVendaTotal)}</span>
                       </div>
+                      {custoBaseUnitario === 0 && <p className="text-xs text-yellow-500 mt-2 text-center">Atenção: Custo base é R$ 0,00</p>}
                    </div>
 
                    <button onClick={onSalvarOrcamento} disabled={!produtoBase || !clienteNome} className="w-full mt-4 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white font-bold py-3.5 rounded-xl transition flex justify-center items-center gap-2">
@@ -776,58 +921,6 @@ export default function App() {
     );
   };
 
-  const EditCompraModal = () => {
-    if (!editingCompra) return null;
-    const [localForm, setLocalForm] = useState({...editingCompra});
-
-    return (
-      <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-        <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl animate-in fade-in zoom-in-95">
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="text-lg font-bold text-gray-800">Editar Compra</h3>
-            <button onClick={() => setEditingCompra(null)} className="text-gray-400 hover:text-gray-600"><X /></button>
-          </div>
-          <div className="space-y-4">
-             <div><label className="text-xs font-bold text-gray-500 uppercase">Material</label><input className="w-full border p-3 rounded-xl bg-gray-50" value={localForm.name} onChange={e => setLocalForm({...localForm, name: e.target.value})} /></div>
-             <div className="flex gap-4">
-               <div className="flex-1"><label className="text-xs font-bold text-gray-500 uppercase">Preço</label><input type="number" className="w-full border p-3 rounded-xl" value={localForm.price} onChange={e => setLocalForm({...localForm, price: Number(e.target.value)})} /></div>
-               <div className="flex-1"><label className="text-xs font-bold text-gray-500 uppercase">Qtd</label><input type="number" className="w-full border p-3 rounded-xl" value={localForm.quantity} onChange={e => setLocalForm({...localForm, quantity: Number(e.target.value)})} /></div>
-             </div>
-             <button onClick={() => handleUpdateCompra(localForm)} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold p-3 rounded-xl mt-2">Salvar Alterações</button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const EditProdutoModal = () => {
-    if (!editingProduto) return null;
-    const [localProd, setLocalProd] = useState({...editingProduto});
-
-    const updatePrice = (newMargin) => {
-      const custo = calcularCustoReceitaAtual(localProd.ingredientes);
-      const newPrice = custo * (1 + (newMargin / 100));
-      setLocalProd({...localProd, margemLucro: newMargin, precoVenda: newPrice, custoTotalSnapshot: custo});
-    };
-
-    return (
-      <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-        <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl animate-in fade-in zoom-in-95">
-           <div className="flex justify-between items-center mb-6">
-            <h3 className="text-lg font-bold text-gray-800">Editar Produto ({localProd.origem})</h3>
-            <button onClick={() => setEditingProduto(null)} className="text-gray-400 hover:text-gray-600"><X /></button>
-          </div>
-          <div className="space-y-6">
-             <div><label className="text-xs font-bold text-gray-500 uppercase">Nome</label><input className="w-full border p-3 rounded-xl bg-gray-50" value={localProd.name} onChange={e => setLocalProd({...localProd, name: e.target.value})} /></div>
-             <div><label className="text-xs font-bold text-gray-500 uppercase mb-2 block">Margem: {localProd.margemLucro}%</label><input type="range" min="0" max="500" step="5" value={localProd.margemLucro} onChange={e => updatePrice(Number(e.target.value))} className="w-full accent-blue-600 h-2 bg-gray-200 rounded-lg" /></div>
-             <div className="bg-gray-100 p-4 rounded-xl text-center"><p className="text-xs text-gray-500 uppercase font-bold">Novo Preço de Venda</p><p className="text-2xl font-bold text-green-600">{formatCurrency(localProd.precoVenda)}</p></div>
-             <button onClick={() => handleUpdateProduto(localProd)} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold p-3 rounded-xl">Salvar Edição</button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -841,8 +934,11 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-gray-50/50 font-sans text-gray-900 flex flex-col">
-      <EditCompraModal />
-      <EditProdutoModal />
+      <EditCompraModal 
+        editingCompra={editingCompra} 
+        setEditingCompra={setEditingCompra} 
+        onUpdate={handleUpdateCompra} 
+      />
       
       <header className="bg-white border-b border-gray-200 sticky top-0 z-40">
         <div className="max-w-6xl mx-auto px-4">
@@ -854,10 +950,10 @@ export default function App() {
               <span className="font-bold text-xl tracking-tight">Fábrica Aromatoh</span>
             </div>
             <nav className="flex bg-gray-100 p-1.5 rounded-xl w-full md:w-auto overflow-x-auto">
-              <button onClick={() => setActiveTab('compras')} className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold transition whitespace-nowrap ${activeTab === 'compras' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}><ShoppingCart size={18} /> Compras</button>
-              <button onClick={() => setActiveTab('producao')} className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold transition whitespace-nowrap ${activeTab === 'producao' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}><FlaskConical size={18} /> Produção</button>
-              <button onClick={() => setActiveTab('catalogo')} className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold transition whitespace-nowrap ${activeTab === 'catalogo' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}><LayoutGrid size={18} /> Catálogos</button>
-              <button onClick={() => setActiveTab('orcamentos')} className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold transition whitespace-nowrap ${activeTab === 'orcamentos' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}><FileText size={18} /> Orçamentos</button>
+              <button onClick={() => { setActiveTab('compras'); setEditingProdForProduction(null); }} className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold transition whitespace-nowrap ${activeTab === 'compras' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}><ShoppingCart size={18} /> Compras</button>
+              <button onClick={() => { setActiveTab('producao'); setEditingProdForProduction(null); }} className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold transition whitespace-nowrap ${activeTab === 'producao' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}><FlaskConical size={18} /> Produção</button>
+              <button onClick={() => { setActiveTab('catalogo'); setEditingProdForProduction(null); }} className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold transition whitespace-nowrap ${activeTab === 'catalogo' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}><LayoutGrid size={18} /> Catálogos</button>
+              <button onClick={() => { setActiveTab('orcamentos'); setEditingProdForProduction(null); }} className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold transition whitespace-nowrap ${activeTab === 'orcamentos' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}><FileText size={18} /> Orçamentos</button>
             </nav>
           </div>
         </div>
