@@ -556,6 +556,8 @@ export default function App() {
                      <option value="ml">ml</option>
                      <option value="l">L</option>
                      <option value="un">Un</option>
+                     <option value="m">m</option>
+                     <option value="cm">cm</option>
                    </select>
                  </div>
                  <button onClick={addIngrediente} className="bg-rose-600 text-white p-2.5 rounded-lg hover:bg-rose-700 transition shadow-sm"><Plus size={20} /></button>
